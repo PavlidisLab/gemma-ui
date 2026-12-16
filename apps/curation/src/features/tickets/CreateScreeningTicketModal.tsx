@@ -420,15 +420,30 @@ export function CreateScreeningTicketModal({
         setResolving(false);
       }
     }
+    const targets: Array<{
+      target_type: "EXPRESSION_EXPERIMENT" | "GEO_SCRAPE_WATERMARK";
+      target_id: number;
+    }> = ids.map((id) => ({ target_type: "EXPRESSION_EXPERIMENT" as const, target_id: id }));
+    if (targets.length === 0) {
+      // Gemma refuses a ticket with no target; seed the placeholder the
+      // agents' service names (the runner removes it after filling).
+      const ph = options.data?.placeholder_target;
+      if (!ph) {
+        setResolveError(
+          "Gemma needs at least one target on a new ticket, and the agents' service " +
+            "that supplies the placeholder is not reachable. Add a dataset under " +
+            "Optional, or try again later.",
+        );
+        return;
+      }
+      targets.push(ph);
+    }
     create.mutate(
       {
         type: "SCREENING",
         title: title.trim() || titleFor(fullCriteria),
         body: requestBody(fullCriteria, comment, requester),
-        targets: ids.map((id) => ({
-          target_type: "EXPRESSION_EXPERIMENT" as const,
-          target_id: id,
-        })),
+        targets,
         // Open for additions: the agent adds the studies it finds.
         accepts_targets: true,
         payload: JSON.stringify(payload),

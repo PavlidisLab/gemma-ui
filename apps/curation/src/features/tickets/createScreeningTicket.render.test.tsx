@@ -56,6 +56,7 @@ const OPTIONS = {
   max_window_days: 366,
   cap_usd: 10,
   paul_threshold_usd: 1000,
+  placeholder_target: { target_type: "GEO_SCRAPE_WATERMARK", target_id: 1 },
 };
 
 const ESTIMATE = {
@@ -222,7 +223,9 @@ describe("CreateScreeningTicketModal — screening request", () => {
     expect(body).toMatchObject({
       type: "SCREENING",
       acceptsTargets: true,
-      targets: [],
+      // Gemma refuses an empty ticket: the service's placeholder, removed
+      // by the runner once the studies are added.
+      targets: [{ targetType: "GEO_SCRAPE_WATERMARK", targetId: 1 }],
       payloadSchemaVersion: 2,
     });
     expect(body.title).toMatch(/Find 5 mouse bulk studies \(2026-11-16 to 2026-12-16\)/);
@@ -247,6 +250,19 @@ describe("CreateScreeningTicketModal — screening request", () => {
     });
     await waitFor(() => expect(posts("/screening-requests/321/kick")).toHaveLength(1));
     await waitFor(() => expect(onCreated).toHaveBeenCalled());
+  });
+
+  it("refuses to create an empty ticket when no placeholder is available, and says why", async () => {
+    getMock.mockImplementation(async (path: string) =>
+      path.startsWith("/screening-requests/options")
+        ? { ...OPTIONS, placeholder_target: null }
+        : [],
+    );
+    mount();
+    await screen.findByRole("button", { name: "brain" });
+    fireEvent.click(createButton());
+    expect(await screen.findByText(/needs at least one target/)).toBeTruthy();
+    expect(posts("/rest/v2/tickets")).toHaveLength(0);
   });
 
   it("still refuses a typed dataset Gemma does not have, and names it", async () => {

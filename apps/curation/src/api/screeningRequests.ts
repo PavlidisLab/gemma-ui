@@ -75,6 +75,12 @@ export interface ScreeningOptions {
   max_window_days: number;
   cap_usd: number;
   paul_threshold_usd: number;
+  /** Gemma refuses a ticket with no target ("At least one target is
+   *  required", gemma2 2026-12-16), and a request has none until the agent
+   *  fills it. The service names a placeholder (the latest geo-scrape
+   *  watermark) to create the ticket with; the runner removes it once the
+   *  studies are on the ticket. Null when the service could not read one. */
+  placeholder_target: { target_type: "GEO_SCRAPE_WATERMARK"; target_id: number } | null;
 }
 
 export interface ScreeningEstimate {
