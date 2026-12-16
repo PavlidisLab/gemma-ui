@@ -677,18 +677,17 @@ export function CuratorDashboard({
                 + Import experiment
               </button>
             ) : null}
-            {/* Greyed while the instruction → candidates consumer is
-                shelved — `SCREENING_TICKET_CREATE_ENABLED`. Kept in the
-                header (not removed) so the layout below, and the
-                `ml-auto` hand-off pinned by dashboardImportGate, do not
-                shift when it comes back. */}
+            {/* Gated by `SCREENING_TICKET_CREATE_ENABLED` (on since
+                2026-12-16). Greyed, never removed, when off, so the
+                layout and the `ml-auto` hand-off pinned by
+                dashboardImportGate do not shift. */}
             <button
               type="button"
               disabled={!SCREENING_TICKET_CREATE_ENABLED}
               onClick={() => setShowCreateScreening(true)}
               title={
                 SCREENING_TICKET_CREATE_ENABLED
-                  ? "Create a screening ticket — describe in plain language what datasets to review yes/no"
+                  ? "Create a screening ticket — list the datasets to review yes/no"
                   : SCREENING_TICKET_DISABLED_TITLE
               }
               className={cn(

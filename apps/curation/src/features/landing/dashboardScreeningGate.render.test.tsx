@@ -1,23 +1,20 @@
 /**
  * @vitest-environment jsdom
  *
- * "+ New screening ticket" is greyed while the consumer is shelved.
+ * "+ New screening ticket" — the create gate.
  *
- * The form mints a `type=SCREENING` ticket carrying a plain-language
- * instruction and an empty `targets`. Nothing turns that instruction
- * into candidates — measured 2026-08-27 across both agent repos, where
- * every SCREENING producer POSTs an already-populated ticket instead.
- * So the button would hand a curator a ticket that goes nowhere.
+ * Greyed 2026-08-27 when the form could only mint an instruction with
+ * empty `targets` and nothing turned that into candidates. Re-enabled
+ * 2026-12-16: the form now takes the datasets itself and opens the
+ * ticket for additions (see `CreateScreeningTicketModal`).
  *
- * 🛑 Greyed, NOT hidden. A curator who cannot see the affordance cannot
- * tell "not built yet" from "I lack the permission" or "it moved", and
- * the tooltip is the only thing that answers that. Pinned here because
- * the cheap way to disable a button is to delete it, and that loses the
- * answer.
+ * 🛑 The gate stays ONE const. If it is turned off again the button must
+ * grey (not vanish) and say why: a curator who cannot see the
+ * affordance cannot tell "not built yet" from "I lack the permission"
+ * or "it moved".
  *
  * The `ml-auto` hand-off between this button and the import one is
- * pinned by `dashboardImportGate` and is unaffected: disabling a button
- * does not move it.
+ * pinned by `dashboardImportGate` and is unaffected.
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -80,36 +77,29 @@ describe("dashboard — screening-ticket create gate", () => {
   beforeEach(() => open());
   afterEach(cleanup);
 
-  it("still shows the button — greyed is not hidden", () => {
+  it("shows the button", () => {
     expect(screeningButton()).toBeTruthy();
   });
 
-  it("disables it while the consumer is shelved", () => {
-    expect((screeningButton() as HTMLButtonElement).disabled).toBe(true);
-  });
-
-  it("says why, because a greyed control with no reason is a dead end", () => {
-    expect(screeningButton().getAttribute("title")).toBe(
+  it("is enabled — students start their own screens from here", () => {
+    expect(SCREENING_TICKET_CREATE_ENABLED).toBe(true);
+    expect((screeningButton() as HTMLButtonElement).disabled).toBe(false);
+    expect(screeningButton().getAttribute("title")).not.toBe(
       SCREENING_TICKET_DISABLED_TITLE,
     );
   });
 
-  it("does not open the create modal when clicked", () => {
+  it("opens the create modal when clicked", () => {
     fireEvent.click(screeningButton());
-    // The modal renders a dialog via createPortal; nothing should mount.
-    // Match its HEADING, not its text — the button's own label is
-    // "+ New screening ticket" and a text query matches that instead,
-    // passing whether or not the modal opened.
-    expect(screen.queryByRole("dialog")).toBeNull();
+    // Match the modal's HEADING, not its text — the button's own label
+    // is "+ New screening ticket" and a text query matches that instead.
+    expect(screen.getByRole("dialog")).toBeTruthy();
     expect(
-      screen.queryByRole("heading", { name: /new screening ticket/i }),
-    ).toBeNull();
+      screen.getByRole("heading", { name: /new screening ticket/i }),
+    ).toBeTruthy();
   });
 
-  it("keeps the gate a single const, not a hardcoded false", () => {
-    // If someone flips the const, the button must follow. Pinning the
-    // wiring rather than the value: the park affordance drifted exactly
-    // this way, with per-file `false` gates beside the real one.
+  it("keeps the gate a single const, not a hardcoded value", () => {
     expect((screeningButton() as HTMLButtonElement).disabled).toBe(
       !SCREENING_TICKET_CREATE_ENABLED,
     );
