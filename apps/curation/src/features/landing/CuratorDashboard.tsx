@@ -859,6 +859,7 @@ export function CuratorDashboard({
 
       <CreateScreeningTicketModal
         open={showCreateScreening}
+        requester={reviewer}
         onClose={() => setShowCreateScreening(false)}
         onCreated={(ticket) => {
           setShowCreateScreening(false);

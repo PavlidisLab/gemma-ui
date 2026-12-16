@@ -464,6 +464,13 @@ export default defineConfig(({ mode }) => {
           target: PROPOSER_URL,
           changeOrigin: true,
         },
+        // Screening requests ("New screening ticket" with criteria): topic
+        // list, cost estimate, and "start the search now". Agents' service
+        // (`@/api/screeningRequests`).
+        "/screening-requests": {
+          target: PROPOSER_URL,
+          changeOrigin: true,
+        },
         // Curation draft + lock relays. The agent is Gemma's
         // curation-write client (Paul, 2026-08-25: the curation UI is a
         // read-only client of Gemma and the agent does the writes), so
