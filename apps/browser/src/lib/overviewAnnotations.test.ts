@@ -169,3 +169,24 @@ describe("isQuantityPair", () => {
     expect(isQuantityPair(p(null, "http://gemma.msl.ubc.ca/ont/TGEMO_00168"))).toBe(false);
   });
 });
+
+describe("overviewAnnotations: a continuous factor is one chip", () => {
+  const age = (id: number, v: string) =>
+    normalizeDatasetAnnotation({
+      id,
+      objectClass: "FactorValue",
+      category: "age",
+      value: v,
+    });
+  it("collapses bare-number rows in one category to a range", () => {
+    const rows = ["58", "63", "90", "71"].map((v, i) => age(1 + i, v));
+    const out = overviewAnnotations(rows, new Map());
+    expect(out).toHaveLength(1);
+    expect(out[0].termName).toBe("58\u201390 (4 values)");
+  });
+  it("leaves two numbers, or a category with any label in it, alone", () => {
+    expect(overviewAnnotations([age(1, "5"), age(2, "10")], new Map())).toHaveLength(2);
+    const mixed = [age(1, "5"), age(2, "10"), age(3, "20"), age(4, "control")];
+    expect(overviewAnnotations(mixed, new Map())).toHaveLength(4);
+  });
+});
