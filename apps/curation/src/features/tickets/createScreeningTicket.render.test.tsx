@@ -158,6 +158,17 @@ describe("CreateScreeningTicketModal — screening request", () => {
     expect(screen.getByRole("option", { name: "brain" })).toBeTruthy();
   });
 
+  it("'Any topic' is on until a topic is picked, and clears the picks", async () => {
+    mount();
+    const any = await screen.findByRole("button", { name: "Any topic" });
+    expect(any.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "scbrain" }));
+    expect(any.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(any);
+    expect(any.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "scbrain" }).getAttribute("aria-pressed")).toBe("false");
+  });
+
   it("shows the cost estimate once the criteria are valid", async () => {
     mount();
     const box = await screen.findByTestId("screening-estimate", {}, { timeout: 3000 });

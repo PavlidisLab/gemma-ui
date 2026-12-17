@@ -499,6 +499,14 @@ export function CreateScreeningTicketModal({
           <div>
             <span className={labelCls}>Topic</span>
             <div className="mt-1 flex flex-wrap gap-1.5" role="group" aria-label="Topic">
+              {/* The scrape always matches on at least one of Gemma's topic
+                  matchers; sending none means "all of them". So "Any topic"
+                  is that state, shown as a choice rather than as an absence. */}
+              {topics.length > 0 ? (
+                <Chip on={criteria.topics.length === 0} onClick={() => set({ topics: [] })}>
+                  Any topic
+                </Chip>
+              ) : null}
               {topics.map((t) => (
                 <Chip
                   key={t}
@@ -516,11 +524,7 @@ export function CreateScreeningTicketModal({
                   {options.data?.topics_error ? ` (${options.data.topics_error})` : ""}; the
                   search uses all of Gemma's matchers.
                 </span>
-              ) : (
-                <span className="text-xs text-slate-400 self-center">
-                  {criteria.topics.length === 0 ? "none picked = all" : ""}
-                </span>
-              )}
+              ) : null}
             </div>
           </div>
 
