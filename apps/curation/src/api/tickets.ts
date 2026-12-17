@@ -669,6 +669,13 @@ export interface TicketCreateBody {
    *  false, so an unrelated edit cannot silently close an open
    *  scratchpad. */
   accepts_targets?: boolean;
+  /** Ticket payload (JSON string) and its schema version. Gemma takes
+   *  both at create only (its update route has no payload field), so a
+   *  ticket that carries a task in its payload must be created with it:
+   *  the screening-request dialog writes its criteria here
+   *  (`kind: "screening_request"`, version 2; see `@/api/screeningRequests`). */
+  payload?: string;
+  payload_schema_version?: number;
 }
 
 /** Store ticket types that are not Gemma's, and what to do with each.
@@ -772,6 +779,10 @@ export function gemmaCreateBody(
   // Sent only when set, for the reason `TicketCreateBody` gives.
   if (body.accepts_targets !== undefined) {
     out.acceptsTargets = body.accepts_targets;
+  }
+  if (body.payload !== undefined) out.payload = body.payload;
+  if (body.payload_schema_version !== undefined) {
+    out.payloadSchemaVersion = body.payload_schema_version;
   }
   return out;
 }

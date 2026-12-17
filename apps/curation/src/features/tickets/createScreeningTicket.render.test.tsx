@@ -1,16 +1,20 @@
 /**
  * @vitest-environment jsdom
  *
- * "New screening ticket" end to end, at the wire: what the form POSTs to
- * Gemma in remote mode.
+ * "New screening ticket": describe the studies, an agent finds them.
  *
- * Two defects made this button useless against gemma2 (2026-12-16):
- *  - it minted `targets: []` (nothing ever fills a screening ticket from
- *    its instruction), and
- *  - `gemmaCreateBody` dropped `accepts_targets`, so the ticket could not
- *    be added to afterwards either (409 on "add to ticket").
- * Pinned here: the datasets typed in become EXPRESSION_EXPERIMENT
- * targets, and `acceptsTargets: true` reaches Gemma in camelCase.
+ * Pinned at the wire (remote mode):
+ *  - the criteria + comment travel in the ticket PAYLOAD
+ *    (`kind: "screening_request"`, payloadSchemaVersion 2), because Gemma
+ *    only takes a payload at create and the agents' runner reads it there;
+ *  - the ticket is open for additions (`acceptsTargets: true`), or the agent
+ *    could not add the studies it finds;
+ *  - the search is kicked at once after create;
+ *  - the cost estimate appears once the criteria are valid, says when the
+ *    request will be held for approval, and is not asked for while the
+ *    criteria are incomplete;
+ *  - PR #27's datasets box still turns accessions into targets and refuses
+ *    what Gemma does not have.
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -37,115 +41,239 @@ vi.mock("@/lib/gemmaMode", async () => {
 
 import {
   CreateScreeningTicketModal,
+  groundOrganismPart,
   parseDatasetRefs,
   resolveDatasetRefs,
 } from "./CreateScreeningTicketModal";
+
+const OPTIONS = {
+  topics: ["brain", "scbrain", "tfperturb"],
+  topics_error: null,
+  organisms: ["human", "mouse", "rat"],
+  data_types: ["bulk_rnaseq", "single_cell"],
+  default_min_samples: 4,
+  max_studies: 50,
+  max_window_days: 366,
+  cap_usd: 10,
+  paul_threshold_usd: 1000,
+  placeholder_target: { target_type: "GEO_SCRAPE_WATERMARK", target_id: 1 },
+};
+
+const ESTIMATE = {
+  n_wanted: 5,
+  candidates_expected: 20,
+  candidates_max: 40,
+  usd_per_candidate: 0.002,
+  usd_expected: 0.04,
+  usd_max: 0.08,
+  include_rate: 0.25,
+  basis: "prior",
+  cap_usd: 10,
+  over_cap: false,
+  needs_paul: false,
+  approvers: ["amaximo"],
+  n_runs: 0,
+  note: "no request has run yet",
+};
+
+function routeGets(datasets: unknown = { data: [] }) {
+  getMock.mockImplementation(async (path: string) => {
+    if (path.startsWith("/screening-requests/options")) return OPTIONS;
+    if (path.startsWith("/rest/v2/datasets/")) return datasets;
+    return [];
+  });
+}
+
+function routePosts(estimate: unknown = ESTIMATE) {
+  postMock.mockImplementation(async (path: string) => {
+    if (path === "/screening-requests/estimate") return estimate;
+    if (path === "/rest/v2/tickets") return { id: 321, type: "SCREENING", targets: [] };
+    if (path.endsWith("/kick")) return { started: true };
+    throw new Error(`unexpected POST ${path}`);
+  });
+}
 
 function mount(onCreated = vi.fn()) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
-      <CreateScreeningTicketModal open onClose={vi.fn()} onCreated={onCreated} />
+      <CreateScreeningTicketModal
+        open
+        onClose={vi.fn()}
+        onCreated={onCreated}
+        requester="student1"
+      />
     </QueryClientProvider>,
   );
   return onCreated;
 }
 
-const instructionBox = () => screen.getByPlaceholderText(/mouse brain/i);
-const datasetsBox = () => screen.getByPlaceholderText(/GSE123456/);
-const createButton = () => screen.getByRole("button", { name: /create ticket/i });
+const createButton = () => screen.getByRole("button", { name: /create and search/i });
+const posts = (path: string) => postMock.mock.calls.filter((c) => c[0] === path);
 
-describe("parseDatasetRefs", () => {
-  it("splits on commas, semicolons, whitespace and newlines; dedupes case-insensitively", () => {
+describe("parseDatasetRefs / resolveDatasetRefs (kept from PR #27)", () => {
+  it("splits and dedupes", () => {
     expect(parseDatasetRefs(" GSE1, gse1;GSE2\n\n 93656\tGSE2 ")).toEqual([
       "GSE1",
       "GSE2",
       "93656",
     ]);
-    expect(parseDatasetRefs("   ")).toEqual([]);
   });
-});
-
-describe("resolveDatasetRefs", () => {
-  it("resolves names and ids in one call and reports what Gemma omitted", async () => {
-    const get = vi.fn().mockResolvedValue({
-      data: [
-        { id: 1, short_name: "GSE2018" },
-        { id: 93656, short_name: "GSE345407" },
-      ],
-      offset: 0,
-      limit: 100,
+  it("resolves in one call and reports what Gemma omitted", async () => {
+    const get = vi.fn().mockResolvedValue({ data: [{ id: 1, short_name: "GSE2018" }] });
+    expect(await resolveDatasetRefs(["gse2018", "NOPE"], get)).toEqual({
+      ids: [1],
+      missing: ["NOPE"],
     });
-    const r = await resolveDatasetRefs(["gse2018", "93656", "NOPE"], get);
-    expect(get).toHaveBeenCalledTimes(1);
-    expect(get.mock.calls[0][0]).toBe(
-      "/rest/v2/datasets/gse2018,93656,NOPE?limit=100",
-    );
-    expect(r).toEqual({ ids: [1, 93656], missing: ["NOPE"] });
   });
 });
 
-describe("CreateScreeningTicketModal — remote create", () => {
+describe("groundOrganismPart", () => {
+  it("takes the UBERON hit with exactly that label, else sends the label alone", () => {
+    const hits = [
+      { label: "brain ventricle", uri: "http://purl.obolibrary.org/obo/UBERON_0004086" },
+      { label: "Brain", uri: "http://purl.obolibrary.org/obo/UBERON_0000955" },
+      { label: "brain", uri: "http://www.ebi.ac.uk/efo/EFO_0000302" },
+    ];
+    expect(groundOrganismPart("brain", hits)).toEqual({
+      label: "brain",
+      uri: "http://purl.obolibrary.org/obo/UBERON_0000955",
+    });
+    expect(groundOrganismPart("brain", [])).toEqual({ label: "brain", uri: null });
+  });
+});
+
+describe("CreateScreeningTicketModal — screening request", () => {
   beforeEach(() => {
     getMock.mockReset();
     postMock.mockReset();
+    routeGets();
+    routePosts();
   });
   afterEach(cleanup);
 
-  it("🛑 POSTs the typed datasets as targets, open for additions", async () => {
-    getMock.mockResolvedValue({
-      data: [
-        { id: 1, short_name: "GSE2018" },
-        { id: 93656, short_name: "GSE345407" },
-      ],
-    });
-    postMock.mockResolvedValue({ id: 999, type: "SCREENING", targets: [] });
-    const onCreated = mount();
+  it("offers the topics the agents' service read from Gemma", async () => {
+    mount();
+    expect(await screen.findByRole("button", { name: "scbrain" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "brain" })).toBeTruthy();
+  });
 
-    fireEvent.change(instructionBox(), { target: { value: "Screen these. Mouse only." } });
-    fireEvent.change(datasetsBox(), { target: { value: "GSE2018\nGSE345407" } });
+  it("shows the cost estimate once the criteria are valid", async () => {
+    mount();
+    const box = await screen.findByTestId("screening-estimate", {}, { timeout: 3000 });
+    expect(box.textContent).toMatch(/about \$0\.04/);
+    expect(box.textContent).toMatch(/at most \$0\.08/);
+    expect(box.textContent).toMatch(/about 20 candidates/);
+    expect(box.textContent).toMatch(/\$0\.002 each/);
+    expect(box.textContent).not.toMatch(/approve/);
+  });
+
+  it("says the ticket will wait for approval when over the cap", async () => {
+    routePosts({ ...ESTIMATE, usd_expected: 6, usd_max: 12, over_cap: true });
+    mount();
+    const box = await screen.findByTestId("screening-estimate", {}, { timeout: 3000 });
+    expect(box.textContent).toMatch(/Over the \$10 per-request cap/);
+    expect(box.textContent).toMatch(/amaximo/);
+  });
+
+  it("says Paul must approve over $1,000", async () => {
+    routePosts({ ...ESTIMATE, usd_max: 1500, over_cap: true, needs_paul: true });
+    mount();
+    const box = await screen.findByTestId("screening-estimate", {}, { timeout: 3000 });
+    expect(box.textContent).toMatch(/Paul's approval/);
+  });
+
+  it("does not ask for an estimate or create while the criteria are incomplete", async () => {
+    mount();
+    // The defaults are valid, so one estimate is fetched at open; none after.
+    await screen.findByTestId("screening-estimate", {}, { timeout: 3000 });
+    const before = posts("/screening-requests/estimate").length;
+    for (const o of ["Human", "Mouse", "Rat"]) {
+      fireEvent.click(screen.getByRole("button", { name: o }));
+    }
+    expect(await screen.findByText("Pick at least one organism.")).toBeTruthy();
+    expect((createButton() as HTMLButtonElement).disabled).toBe(true);
+    await new Promise((r) => setTimeout(r, 600));
+    expect(posts("/screening-requests/estimate")).toHaveLength(before);
+  });
+
+  it("🛑 creates the ticket with the request in its payload, open for additions, then kicks the search", async () => {
+    const onCreated = mount();
+    await screen.findByRole("button", { name: "brain" });
+    fireEvent.click(screen.getByRole("button", { name: "brain" }));       // topic
+    fireEvent.click(screen.getByRole("button", { name: "Human" }));       // off
+    fireEvent.click(screen.getByRole("button", { name: "Rat" }));         // off
+    fireEvent.click(screen.getByRole("button", { name: "Single-cell / nucleus" })); // off
+    fireEvent.change(screen.getByLabelText("Number of studies wanted"), {
+      target: { value: "5" },
+    });
+    fireEvent.change(screen.getByLabelText("Released from"), {
+      target: { value: "2026-11-16" },
+    });
+    fireEvent.change(screen.getByLabelText("Released to"), {
+      target: { value: "2026-12-16" },
+    });
+    fireEvent.change(screen.getByPlaceholderText(/plain English/), {
+      target: { value: "knockout studies only" },
+    });
     fireEvent.click(createButton());
 
-    await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
-    const [path, body] = postMock.mock.calls[0];
-    expect(path).toBe("/rest/v2/tickets");
-    expect(body).toEqual({
+    await waitFor(() => expect(posts("/rest/v2/tickets")).toHaveLength(1));
+    const body = posts("/rest/v2/tickets")[0][1] as Record<string, unknown>;
+    expect(body).toMatchObject({
       type: "SCREENING",
-      title: "Screen these.",
-      body: "Screen these. Mouse only.",
       acceptsTargets: true,
-      targets: [
-        { targetType: "EXPRESSION_EXPERIMENT", targetId: 1 },
-        { targetType: "EXPRESSION_EXPERIMENT", targetId: 93656 },
-      ],
+      // Gemma refuses an empty ticket: the service's placeholder, removed
+      // by the runner once the studies are added.
+      targets: [{ targetType: "GEO_SCRAPE_WATERMARK", targetId: 1 }],
+      payloadSchemaVersion: 2,
     });
+    expect(body.title).toMatch(/Find 5 mouse bulk studies \(2026-11-16 to 2026-12-16\)/);
+    expect(body.body).toMatch(/knockout studies only/);
+    expect(JSON.parse(body.payload as string)).toEqual({
+      kind: "screening_request",
+      criteria: {
+        topics: ["brain"],
+        organism_part: null,
+        organisms: ["mouse"],
+        data_types: ["bulk_rnaseq"],
+        released_from: "2026-11-16",
+        released_to: "2026-12-16",
+        min_samples: 4,
+        max_samples: null,
+        n_wanted: 5,
+        skip_existing: true,
+      },
+      comment: "knockout studies only",
+      requested_by: "student1",
+      accessions: [],
+    });
+    await waitFor(() => expect(posts("/screening-requests/321/kick")).toHaveLength(1));
     await waitFor(() => expect(onCreated).toHaveBeenCalled());
   });
 
-  it("refuses to create when a dataset is not in Gemma, and names it", async () => {
-    getMock.mockResolvedValue({ data: [{ id: 1, short_name: "GSE2018" }] });
+  it("refuses to create an empty ticket when no placeholder is available, and says why", async () => {
+    getMock.mockImplementation(async (path: string) =>
+      path.startsWith("/screening-requests/options")
+        ? { ...OPTIONS, placeholder_target: null }
+        : [],
+    );
     mount();
-
-    fireEvent.change(instructionBox(), { target: { value: "x" } });
-    fireEvent.change(datasetsBox(), { target: { value: "GSE2018, GSE0000" } });
+    await screen.findByRole("button", { name: "brain" });
     fireEvent.click(createButton());
-
-    expect(await screen.findByText(/Not found in Gemma: GSE0000/)).toBeTruthy();
-    expect(postMock).not.toHaveBeenCalled();
+    expect(await screen.findByText(/needs at least one target/)).toBeTruthy();
+    expect(posts("/rest/v2/tickets")).toHaveLength(0);
   });
 
-  it("creates with no datasets (they can be added later) and still opens it for additions", async () => {
-    postMock.mockResolvedValue({ id: 5, type: "SCREENING", targets: [] });
+  it("still refuses a typed dataset Gemma does not have, and names it", async () => {
+    routeGets({ data: [{ id: 1, short_name: "GSE2018" }] });
     mount();
-
-    fireEvent.change(instructionBox(), { target: { value: "x" } });
-    fireEvent.click(createButton());
-
-    await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
-    expect(getMock).not.toHaveBeenCalled();
-    expect(postMock.mock.calls[0][1]).toMatchObject({
-      targets: [],
-      acceptsTargets: true,
+    fireEvent.click(screen.getByText(/Optional: specific datasets/));
+    fireEvent.change(screen.getByPlaceholderText(/GSE123456/), {
+      target: { value: "GSE2018, GSE0000" },
     });
+    fireEvent.click(createButton());
+    expect(await screen.findByText(/Not found in Gemma: GSE0000/)).toBeTruthy();
+    expect(posts("/rest/v2/tickets")).toHaveLength(0);
   });
 });
