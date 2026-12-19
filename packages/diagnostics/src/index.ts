@@ -47,6 +47,7 @@ export {
   buildSampleCorrelationHeatmapData,
   computeSampleCorrelationDomain,
   summariseOutliers,
+  offDiagonalCorrelations,
   sampleCorrelationCellPx,
   sampleCorrelationMatrixPx,
   type SampleCorrelationInput,
@@ -63,6 +64,10 @@ export {
   truncate,
 } from "./math";
 export { useContainerSize } from "./useContainerSize";
+export {
+  CorrelationDensity,
+  type CorrelationDensitySeries,
+} from "./CorrelationDensity";
 
 export {
   rankTransform,

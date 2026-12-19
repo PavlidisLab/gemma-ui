@@ -19,6 +19,7 @@
  */
 
 import { useState } from "react";
+import { useContainerSize } from "@gemma/diagnostics";
 import {
   hasDiagnosticsOptIn,
   setDiagnosticsOptIn,
@@ -45,8 +46,20 @@ import { apiBlob } from "@/api/client";
 // switching tabs doesn't fire four diagnostics requests. Drop this
 // gate (render the cards unconditionally) when the bandwidth concern
 // goes away.
+/** Columns for the four-tile row, from the panel's own width. Four across
+ *  (4:2:3:3) needs about 1100px so the heatmap tile keeps room for its
+ *  label gutter AND a matrix; below ~620px the tiles stack. Unmeasured
+ *  (0) takes the middle layout. */
+export function panelColumns(width: number): string {
+  if (width >= 1100) return "4fr 2fr 3fr 3fr";
+  if (width > 0 && width < 620) return "1fr";
+  return "repeat(2, minmax(0, 1fr))";
+}
+
 export function DiagnosticsPanel({ experimentId }: { experimentId: number | string }) {
   const { mode } = useGemmaMode();
+  // Callback ref: the grid only mounts in the final branch below.
+  const { ref: gridRef, width: gridW } = useContainerSize<HTMLDivElement>();
   // 🛑 Not per-mount state. It was, and navigating away then back put
   // the tab into "Diagnostics are not loaded yet" with the data still
   // in TanStack's cache — nothing had been dropped, the panel had just
@@ -114,10 +127,18 @@ export function DiagnosticsPanel({ experimentId }: { experimentId: number | stri
   }
   return (
     <div className="space-y-3">
-      {/* One row on lg+ with a 4:2:3:3 column ratio (heatmap : scree :
+      {/* One row with a 4:2:3:3 column ratio (heatmap : scree :
           PC×factor : mean-variance) so width matches each plot's needs;
-          2×2 on md; stacked on sm. */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-[4fr_2fr_3fr_3fr] gap-3">
+          2×2 when narrower; stacked when narrower still.
+          🛑 Chosen from the PANEL's measured width, not the viewport's:
+          with the proposal sidebar open this panel is about half the
+          window, and a viewport breakpoint kept the four-across row on a
+          ~250px heatmap tile whose label gutter left the matrix ~30px. */}
+      <div
+        ref={gridRef}
+        className="grid gap-3"
+        style={{ gridTemplateColumns: panelColumns(gridW) }}
+      >
         <SampleCorrelationCard experimentId={experimentId} />
         <PcaScreeCard experimentId={experimentId} />
         <PcFactorCard experimentId={experimentId} />
