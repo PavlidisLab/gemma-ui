@@ -37,6 +37,7 @@ import {
   withQcMetricStrips,
 } from "./heatmapPayload";
 import { useEscapeKey } from "@gemma/ui";
+import { CorrelationDensityDialog } from "./CorrelationDensityDialog";
 import { useBatchOutliers } from "@/api/workflow";
 import { useQcMetrics } from "@/api/qcMetrics";
 import { usePipelineStatus } from "@/api/workflow";
@@ -214,6 +215,7 @@ export function SampleCorrelationCard({
 
 
   const [zoomed, setZoomed] = useState(false);
+  const [histOpen, setHistOpen] = useState(false);
   /** Whether the in-flight click started on the zoom backdrop. See the
    *  handler for why a bare `onClick` was not enough. */
   const backdropArmed = useRef(false);
@@ -237,7 +239,7 @@ export function SampleCorrelationCard({
   // diagnostics cache `isLoading` is true at mount and `PanelLoading`
   // is what mounts. `useContainerSize` hands back a callback ref, so
   // it picks the box up on whichever render it first appears on.
-  const { ref: boxRef, height: boxH } = useContainerSize<HTMLDivElement>();
+  const { ref: boxRef, width: boxW, height: boxH } = useContainerSize<HTMLDivElement>();
   // Only while the zoom is open, so the key is free the rest of the time.
   useEscapeKey(zoomed, () => setZoomed(false));
 
@@ -396,8 +398,14 @@ export function SampleCorrelationCard({
   const labelGutterPx = useMemo(() => {
     const names = (payload?.factors ?? []).map((f) => f.name ?? "");
     const longest = names.reduce((m, n) => Math.max(m, n.length), 0);
-    return Math.round(Math.min(180, Math.max(104, longest * 6.4 + 28)));
-  }, [payload]);
+    const wanted = Math.min(180, Math.max(104, longest * 6.4 + 28));
+    // 🛑 Never more than 40% of the tile. The matrix is square and takes
+    // what the labels leave, so on a narrow tile a full-width gutter
+    // left it a ~30px postage stamp beside text three times its size.
+    // A cut name ellipsizes; the full name is on hover.
+    const cap = boxW > 0 ? Math.max(64, Math.round(boxW * 0.4)) : wanted;
+    return Math.round(Math.min(wanted, cap));
+  }, [payload, boxW]);
 
   const dimRowFlags = useMemo(
     () =>
@@ -678,6 +686,14 @@ export function SampleCorrelationCard({
                   </button>
                   <button
                     type="button"
+                    onClick={() => setHistOpen(true)}
+                    className="text-blue-700 dark:text-blue-300 hover:underline"
+                    title="Density of every sample-to-sample correlation, without and with the design regressed out, on one axis"
+                  >
+                    density
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => downloadMatrixTsv(experimentId, data)}
                     className="text-blue-700 dark:text-blue-300 hover:underline"
                     title="The full matrix as TSV — every sample, masked or not, and the diagonal included"
@@ -692,6 +708,12 @@ export function SampleCorrelationCard({
       }
     >
       {body}
+      {histOpen ? (
+        <CorrelationDensityDialog
+          experimentId={experimentId}
+          onClose={() => setHistOpen(false)}
+        />
+      ) : null}
       {zoomed && built ? (
         <div
           className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-6"

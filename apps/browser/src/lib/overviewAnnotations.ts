@@ -133,5 +133,60 @@ export function overviewAnnotations(
     if (duplicate) continue;
     out.push({ a, fvId });
   }
-  return out.map((o) => o.a);
+  return collapseNumericCategories(out.map((o) => o.a));
+}
+
+/** Fewest distinct numbers in one category before they read as a
+ *  measured quantity rather than a handful of labels. */
+const MIN_NUMERIC_VALUES = 3;
+
+const PLAIN_NUMBER = /^[-+]?(?:\d+\.?\d*|\.\d+)$/;
+
+function asPlainNumber(a: DatasetAnnotation): number | null {
+  if (a.objectClass !== "FactorValue" || a.termUri || a.statements.length > 0) return null;
+  const t = a.termName.trim();
+  return PLAIN_NUMBER.test(t) ? Number(t) : null;
+}
+
+/** A continuous factor (age, weight, …) arrives as one bare-number row
+ *  per distinct value — GSE295998 has fifteen `age` rows, 58 to 90 —
+ *  and rendered one chip each they read as fifteen categories. A category
+ *  whose every row is an ungrounded plain number, with at least
+ *  {@link MIN_NUMERIC_VALUES} of them, becomes one chip with the range
+ *  and the count. The rows carry no unit; the Design tab has it. The
+ *  annotations route does not say which factors are continuous, and the
+ *  design endpoint can be empty, so this reads the values themselves. */
+function collapseNumericCategories(rows: DatasetAnnotation[]): DatasetAnnotation[] {
+  const byCat = new Map<string, DatasetAnnotation[]>();
+  for (const a of rows) {
+    const list = byCat.get(a.className) ?? [];
+    list.push(a);
+    byCat.set(a.className, list);
+  }
+  const collapsed = new Set<string>();
+  for (const [cat, list] of byCat) {
+    if (list.length >= MIN_NUMERIC_VALUES && list.every((a) => asPlainNumber(a) != null)) {
+      collapsed.add(cat);
+    }
+  }
+  if (collapsed.size === 0) return rows;
+  const out: DatasetAnnotation[] = [];
+  const done = new Set<string>();
+  for (const a of rows) {
+    if (!collapsed.has(a.className)) {
+      out.push(a);
+      continue;
+    }
+    if (done.has(a.className)) continue;
+    done.add(a.className);
+    const nums = byCat.get(a.className)!.map((r) => asPlainNumber(r) as number);
+    const lo = Math.min(...nums);
+    const hi = Math.max(...nums);
+    out.push({
+      ...a,
+      id: null,
+      termName: `${lo}\u2013${hi} (${nums.length} values)`,
+    });
+  }
+  return out;
 }

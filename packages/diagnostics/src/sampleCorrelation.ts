@@ -183,3 +183,21 @@ export function summariseOutliers(
     text: `${actual.length} removed · ${predicted.length} detected${tail}`,
   };
 }
+
+/** Every sample-to-sample correlation once: the upper triangle, diagonal
+ *  and non-finite cells (masked samples, missing data) left out. The
+ *  values a histogram of "how similar are the samples" should count. */
+export function offDiagonalCorrelations(
+  values: number[][] | null | undefined,
+): number[] {
+  const out: number[] = [];
+  if (!values) return out;
+  for (let i = 0; i < values.length; i++) {
+    const row = values[i];
+    for (let j = i + 1; j < row.length; j++) {
+      const v = row[j];
+      if (typeof v === "number" && Number.isFinite(v)) out.push(v);
+    }
+  }
+  return out;
+}

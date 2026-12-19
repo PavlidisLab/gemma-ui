@@ -764,6 +764,15 @@ export function gemmaCreateBody(
   if (body.priority) out.priority = body.priority;
   if (body.mode) out.mode = body.mode;
   if (body.body !== undefined) out.body = body.body;
+  // 🛑 Forwarded, not dropped. Gemma's `CreateTicketRequest` reads
+  // `acceptsTargets` (boxed; server default false), and the UI offers
+  // no other way to open a ticket for additions. Dropping it here made
+  // every remote-created ticket refuse "add to ticket" with a 409, the
+  // "Accepts additions" box in CreateTicketForExperimentModal included.
+  // Sent only when set, for the reason `TicketCreateBody` gives.
+  if (body.accepts_targets !== undefined) {
+    out.acceptsTargets = body.accepts_targets;
+  }
   return out;
 }
 

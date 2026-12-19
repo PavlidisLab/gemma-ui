@@ -138,6 +138,24 @@ describe("gemmaCreateBody", () => {
     ]);
   });
 
+  it("🛑 forwards accepts_targets as acceptsTargets — dropping it closed every remote ticket", () => {
+    const open = gemmaCreateBody({
+      type: "SCREENING",
+      title: "t",
+      accepts_targets: true,
+      targets: [],
+    });
+    expect(open.acceptsTargets).toBe(true);
+    expect(open).not.toHaveProperty("accepts_targets");
+    // Not specified stays not specified — the server default decides.
+    const unset = gemmaCreateBody({
+      type: "SCREENING",
+      title: "t",
+      targets: [],
+    });
+    expect(unset).not.toHaveProperty("acceptsTargets");
+  });
+
   it("drops `assignee` rather than guessing an assigneeId", () => {
     // The store takes a username, Gemma takes a numeric id and 400s on
     // one it cannot load. An unassigned ticket is recoverable; a failed
