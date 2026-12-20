@@ -209,7 +209,7 @@ function StatsRow({ s }: { s: GemmaSummary }) {
         value={fmtCount(s.samples, "full", homeLoading)}
         cols="md:col-span-2"
         footnote={samplesFootnote}
-        hint="Biomaterials across all public experiments; the footnote splits them by technology."
+        hint="Biomaterials across all public experiments."
       />
       <StatBlock
         label="DEA contrasts"
