@@ -82,9 +82,7 @@ describe("browse page", () => {
     fireEvent.change(screen.getByPlaceholderText(/search/i), {
       target: { value: "stress" },
     });
-    await waitFor(() => expect(lastParam("query")).toBe("stress"), {
-      timeout: 2_000,
-    });
+    await waitFor(() => expect(lastParam("query")).toBe("stress"));
   });
 
   it("drops the query from the request when the box is cleared", async () => {

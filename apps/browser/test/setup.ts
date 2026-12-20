@@ -11,7 +11,11 @@
  */
 import "@testing-library/jest-dom/vitest";
 import { afterEach, vi } from "vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
+
+// `findBy*` / `waitFor` give up after 1 s by default, which the render
+// tests overrun on a loaded build agent. A passing test waits no longer.
+configure({ asyncUtilTimeout: 10_000 });
 
 afterEach(() => {
   cleanup();

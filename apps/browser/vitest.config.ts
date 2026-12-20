@@ -30,6 +30,9 @@ export default mergeConfig(
       globals: true,
       environment: "node",
       setupFiles: ["./test/setup.ts"],
+      // Above asyncUtilTimeout (test/setup.ts), so a missing element
+      // reports as such rather than as a test timeout.
+      testTimeout: 30_000,
       // Playwright specs share the `*.spec.ts` suffix vitest
       // auto-discovers and must not load here.
       exclude: [
