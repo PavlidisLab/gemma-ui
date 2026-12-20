@@ -344,34 +344,6 @@ const TAXA_PLACEHOLDER: TaxonRow[] = [
   { name: "Rat", total: null },
 ];
 
-/** Build the "By technology" chart rows from samplesByTech
- *  (mutually-exclusive biomaterial counts). The old byPlatformType
- *  source double-counted EEs that had multiple platforms attached
- *  (e.g. a SEQUENCING + GENELIST representation of the same study
- *  inflated RNA-seq by 2×). samplesByTech is single-counted at the
- *  biomaterial level — no overlap, no client-side gymnastics. */
-function rollUpFromSamplesByTech(samplesByTech: {
-  singleCell: number | null;
-  rnaSeq: number | null;
-  microarray: number | null;
-}): TechnologyRow[] {
-  return [
-    { label: "RNA-seq", count: samplesByTech.rnaSeq ?? 0, preset: "rnaseq" },
-    {
-      label: "Microarray",
-      count: samplesByTech.microarray ?? 0,
-      preset: "microarray",
-    },
-    {
-      label: "Single-cell",
-      count: samplesByTech.singleCell ?? 0,
-      preset: "scrnaseq",
-    },
-  ]
-    .filter((r) => r.count > 0)
-    .sort((a, b) => b.count - a.count);
-}
-
 /** Wire → consumer normalisation for a treatment subcategory row.
  *  Recursive — sub-buckets share the same shape. ``topTerms`` and
  *  ``subBuckets`` default to ``[]`` so render code doesn't need to
@@ -513,7 +485,10 @@ export function useGemmaSummary(): GemmaSummary {
   // Resolve each field with: snapshot wins, fallback fills the gap.
   const datasets = wire?.datasetCount ?? datasetsCount.data ?? null;
   const platforms = wire?.platformCount ?? platformsCount.data ?? null;
-  const samples = wire?.sampleCount ?? samplesCount.data ?? null;
+  // STOPGAP: the snapshot's sampleCount, samplesByTech and totalCells are
+  // not ACL-filtered, so they include private datasets. Read the filtered
+  // count and leave the other two out until the server is fixed.
+  const samples = samplesCount.data ?? null;
   const genes = wire?.geneCount ?? null;
   const singleCellExperiments = wire?.singleCellCount ?? null;
 
@@ -537,24 +512,8 @@ export function useGemmaSummary(): GemmaSummary {
     byTaxon = TAXA_PLACEHOLDER;
   }
 
-  // ── byTechnology ──────────────────────────────────────────────
-  // Source: samplesByTech (biomaterial-level, mutually exclusive).
-  // The earlier byPlatformType-based rollup double-counted EEs that
-  // appeared under multiple TechnologyType buckets (esp. SEQUENCING +
-  // GENELIST for the same sequencing study), pushing RNA-seq past
-  // the corpus dataset total. samplesByTech is single-counted by
-  // the agents side server-side, so the numbers are honest.
-  const samplesByTechResolved = {
-    singleCell: wire?.samplesByTech?.single_cell ?? null,
-    rnaSeq: wire?.samplesByTech?.rna_seq ?? null,
-    microarray: wire?.samplesByTech?.microarray ?? null,
-  };
-  const byTechnology: TechnologyRow[] =
-    samplesByTechResolved.singleCell !== null ||
-    samplesByTechResolved.rnaSeq !== null ||
-    samplesByTechResolved.microarray !== null
-      ? rollUpFromSamplesByTech(samplesByTechResolved)
-      : [];
+  // Empty while samplesByTech is unusable (see STOPGAP above).
+  const byTechnology: TechnologyRow[] = [];
 
   // ── recentDatasets ────────────────────────────────────────────
   let recentDatasets: RecentDataset[];
@@ -633,12 +592,8 @@ export function useGemmaSummary(): GemmaSummary {
     drugs: wire?.drugCount ?? null,
     geneManipulated: wire?.geneManipulatedCount ?? null,
     geneManipulatedExperiments: wire?.geneManipulatedExperimentCount ?? null,
-    totalCells: wire?.totalCells ?? null,
-    samplesByTech: {
-      singleCell: wire?.samplesByTech?.single_cell ?? null,
-      rnaSeq: wire?.samplesByTech?.rna_seq ?? null,
-      microarray: wire?.samplesByTech?.microarray ?? null,
-    },
+    totalCells: null,
+    samplesByTech: { singleCell: null, rnaSeq: null, microarray: null },
     byCategory: {
       drugs: byCat.treatment ?? null,
       diseases: byCat.disease ?? null,

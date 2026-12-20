@@ -107,10 +107,12 @@ export function MorePlotsModal({
             <TaxonBreakdown rows={s.byTaxon} />
           </Panel>
           <Panel>
-            <TechnologyBreakdown
-              rows={s.byTechnology}
-              totalCells={s.totalCells}
-            />
+            {s.byTechnology.length > 0 && (
+              <TechnologyBreakdown
+                rows={s.byTechnology}
+                totalCells={s.totalCells}
+              />
+            )}
           </Panel>
         </div>
         <PlotDeck plots={plots} />
